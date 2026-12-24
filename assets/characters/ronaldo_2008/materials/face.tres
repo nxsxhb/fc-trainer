@@ -1,14 +1,16 @@
 [gd_resource type="ShaderMaterial" format=3]
 
 [ext_resource type="Shader" path="res://characters/player_surface.gdshader" id="shader"]
-[ext_resource type="Texture2D" path="res://assets/characters/ronaldo_2008/textures/skin_color.png" id="color"]
-[ext_resource type="Texture2D" path="res://assets/characters/ronaldo_2008/textures/skin_normal.png" id="normal"]
+[ext_resource type="Texture2D" path="res://assets/characters/ronaldo_2008/textures/face_color.png" id="color"]
+[ext_resource type="Texture2D" path="res://assets/characters/ronaldo_2008/textures/face_normal.png" id="normal"]
+[ext_resource type="Texture2D" path="res://assets/characters/ronaldo_2008/textures/face_orm.png" id="orm"]
 
 [resource]
 shader = ExtResource("shader")
 shader_parameter/color_tex = ExtResource("color")
 shader_parameter/normal_tex = ExtResource("normal")
+shader_parameter/orm_tex = ExtResource("orm")
 shader_parameter/specular = 0.45
 shader_parameter/sheen = 0.0
-shader_parameter/roughness = 0.55
-shader_parameter/has_metal = false
+shader_parameter/roughness = 1.0
+shader_parameter/has_metal = true
