@@ -109,7 +109,9 @@ const SEAM_BAND := 0.04  ## m over which a kit channel ramps from 0 to 1
 ## false: TrainingPlayer and Teammate show their procedural bodies instead (F2).
 static var enabled := true
 
-## Look. Set before the node enters the tree.
+## Look. Set before the node enters the tree. A modelled look (see PlayerLook)
+## replaces the painted kit, the colours and the hair below; "" keeps them.
+var look := ""
 var shirt_color := Color(0.15, 0.35, 0.9)
 var shorts_color := Color(0.95, 0.95, 0.95)
 var socks_color := Color(0.15, 0.35, 0.9)
@@ -581,6 +583,8 @@ func _close_control_library() -> AnimationLibrary:
 ## Paints the kit on the body (one shared mesh and material; the colours are
 ## per-instance shader parameters) and tints the eyebrows like the hair.
 func _dress() -> void:
+	if PlayerLook.dress(model, skeleton, look):
+		return
 	var body := model.find_child("SuperHero_Male", true, false) as MeshInstance3D
 	if body:
 		if _kit_mesh == null:
@@ -651,6 +655,8 @@ func _tinted(src: Material) -> Material:
 ## The hair is a separate file skinned to the same skeleton; its mesh moves onto
 ## the character's skeleton and binds to the bones by name.
 func _attach_hair() -> void:
+	if PlayerLook.available(look):
+		return  # it brings its own
 	var src: Node = (load(HAIRS.get(hair_style, HAIRS["parted"])) as PackedScene).instantiate()
 	var hair: MeshInstance3D = src.find_children("*", "MeshInstance3D", true, false)[0]
 	hair.owner = null

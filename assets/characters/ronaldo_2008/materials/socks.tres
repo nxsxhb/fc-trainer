@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://characters/player_surface.gdshader" id="shader"]
+[ext_resource type="Texture2D" path="res://assets/characters/ronaldo_2008/textures/socks_color.png" id="color"]
+[ext_resource type="Texture2D" path="res://assets/characters/ronaldo_2008/textures/socks_normal.png" id="normal"]
+[ext_resource type="Texture2D" path="res://assets/characters/ronaldo_2008/textures/socks_orm.png" id="orm"]
+
+[resource]
+shader = ExtResource("shader")
+shader_parameter/color_tex = ExtResource("color")
+shader_parameter/normal_tex = ExtResource("normal")
+shader_parameter/orm_tex = ExtResource("orm")
+shader_parameter/specular = 0.25
+shader_parameter/sheen = 0.08
