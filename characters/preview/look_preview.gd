@@ -6,13 +6,14 @@ extends Node3D
 ## Run: godot --path . res://characters/preview/look_preview.tscn
 ## Keys: drag left mouse = orbit, drag right mouse = move, wheel = zoom
 ##       1-8 = front, side, back, chest, name and number, shorts, boot outside, boot inside
+##       9, 0, - = face from the front, from three-quarters, from the side
 ##       Space = next motion, P = pause, Z = slow motion
 ##       O = new / old look, L = light follows the view / stays put, Esc = quit
 
 const LOOK := "ronaldo_2008"
 ## Name, camera yaw (0 = in front of him, 90 = on his left) and pitch (above
 ## him), the point looked at, the height of the picture there (m), and the bone
-## it follows.
+## it follows. The views of the head also turn with it.
 const VIEWS := [
 	["Front", 0.0, 4.0, Vector3(0, 0.93, 0), 2.1, ""],
 	["Side", 90.0, 4.0, Vector3(0, 0.93, 0), 2.1, ""],
@@ -22,6 +23,9 @@ const VIEWS := [
 	["Shorts", 15.0, 4.0, Vector3(0, 0.84, 0), 0.65, ""],
 	["Boot, outside", 80.0, 12.0, Vector3(0, -0.02, -0.03), 0.3, "LeftFoot"],
 	["Boot, inside", 95.0, 12.0, Vector3(0, -0.02, -0.03), 0.3, "RightFoot"],
+	["Face, front", 0.0, 0.0, Vector3(0, 0.09, 0), 0.34, "Head"],
+	["Face, three-quarter", 38.0, 0.0, Vector3(0, 0.09, -0.01), 0.34, "Head"],
+	["Face, side", 90.0, 0.0, Vector3(0, 0.09, -0.02), 0.34, "Head"],
 ]
 ## Speeds (m/s) play the game's own animation; the rest are mocap clips.
 const MOTIONS := [["Standing", 0.0], ["Walk", 1.4], ["Jog", 5.2], ["Sprint", 8.2],
@@ -93,14 +97,20 @@ func _process(delta: float) -> void:
 	if MOTIONS[motion][1] is float and not paused:
 		player.update(MOTIONS[motion][1], delta)
 	var at := _target
+	var turn := Basis.IDENTITY
 	if _bone:
-		var i := player.skeleton.find_bone(_bone)
-		at += player.skeleton.global_transform * player.skeleton.get_bone_global_pose(i).origin
-	var dir := Vector3(0, 0, -1).rotated(Vector3.RIGHT, deg_to_rad(_pitch)).rotated(Vector3.UP, deg_to_rad(_yaw))
-	_cam.look_at_from_position(at + dir * _height / 2.0 / tan(deg_to_rad(_cam.fov / 2.0)), at)
+		var skeleton := player.skeleton
+		var i := skeleton.find_bone(_bone)
+		var bone := skeleton.global_transform * skeleton.get_bone_global_pose(i)
+		if _bone == "Head":  # a portrait camera: it turns and nods with the head
+			var rest := skeleton.global_transform * skeleton.get_bone_global_rest(i)
+			turn = (bone.basis * rest.basis.inverse()).orthonormalized()
+		at = bone.origin + turn * _target
+	var dir := turn * Vector3(0, 0, -1).rotated(Vector3.RIGHT, deg_to_rad(_pitch)).rotated(Vector3.UP, deg_to_rad(_yaw))
+	_cam.look_at_from_position(at + dir * _height / 2.0 / tan(deg_to_rad(_cam.fov / 2.0)), at, turn.y)
 	# In the game the sun stands behind the end-on camera's shoulder.
 	_sun.rotation_degrees.y = 35.0 + (rad_to_deg(_cam.rotation.y) if light_follows else 0.0)
-	_hud.text = "%s   |   %s%s   |   %s look   |   light %s\n[1-8] views  [drag] orbit  [right drag] move  [wheel] zoom  [Space] motion  [P] pause  [Z] slow  [O] old look  [L] light" % [
+	_hud.text = "%s   |   %s%s   |   %s look   |   light %s\n[1-9, 0, -] views  [drag] orbit  [right drag] move  [wheel] zoom  [Space] motion  [P] pause  [Z] slow  [O] old look  [L] light" % [
 		VIEWS[view][0], MOTIONS[motion][0], ", paused" if paused else (", slow" if slow else ""),
 		"OLD" if old_look else "2008", "follows the view" if light_follows else "as on the pitch"]
 
@@ -123,6 +133,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		match key.physical_keycode:
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
 				set_view(key.physical_keycode - KEY_1)
+			KEY_9, KEY_0, KEY_MINUS:
+				set_view(8 + [KEY_9, KEY_0, KEY_MINUS].find(key.physical_keycode))
 			KEY_SPACE:
 				set_motion((motion + 1) % MOTIONS.size())
 			KEY_P:

@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ueopyqdnh0bj"
-path.bptc="res://.godot/imported/brow_color.png-16c050fe899f9c84f4938dc26c9b752a.bptc.ctex"
+uid="uid://cmqiorfirm3rg"
+path.s3tc="res://.godot/imported/face_normal.png-18270a62d4f3cef85941699955eb39c5.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,19 +11,19 @@ metadata={
 
 [deps]
 
-source_file="res://assets/characters/ronaldo_2008/textures/brow_color.png"
-dest_files=["res://.godot/imported/brow_color.png-16c050fe899f9c84f4938dc26c9b752a.bptc.ctex"]
+source_file="res://assets/characters/ronaldo_2008/textures/face_normal.png"
+dest_files=["res://.godot/imported/face_normal.png-18270a62d4f3cef85941699955eb39c5.s3tc.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=2
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
