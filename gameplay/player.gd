@@ -40,6 +40,7 @@ func _ready() -> void:
 	_build_visual()
 	if Footballer.available():
 		rigged = Footballer.new()  # its default kit is this player's
+		rigged.look = "ronaldo_2008"
 		add_child(rigged)
 	set_rigged(Footballer.enabled)
 
