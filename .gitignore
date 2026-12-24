@@ -1,0 +1,6 @@
+.godot/
+export/
+
+# Anderson Rohr soccer mocap: its licence forbids redistributing the pack.
+assets/_archives/
+assets/animations/rohr_soccer/
