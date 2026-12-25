@@ -90,7 +90,10 @@ func _label(root: Control, font_size: int, top: float) -> Label:
 func _process(delta: float) -> void:
 	if not player:
 		return
-	_close.visible = player.dribble.cc.active
+	var drag := player.dribble.drag.in_control()
+	var hook := player.dribble.hook.in_control()
+	_close.text = "HOOK TURN" if hook else ("DRAG BACK" if drag else "CLOSE CONTROL")
+	_close.visible = player.dribble.cc.active or drag or hook
 	var k := player.kicks
 	_bar_bg.visible = k.charging
 	_bar_label.visible = k.charging

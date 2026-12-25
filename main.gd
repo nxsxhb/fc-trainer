@@ -66,6 +66,7 @@ func _ready() -> void:
 	add_child(action_hud)
 
 	add_child(ControllerOverlay.new())
+	add_child(ControlsPanel.new())
 
 	_reset()
 
@@ -87,6 +88,7 @@ func _goal_net(dt: float) -> void:
 		var k := exp(-6.0 * dt)
 		b.velocity *= Vector3(k, 1.0, k)
 		b.clear_spin()
+		player.dribble.out_of_play(player.body.clock)  # a dead ball: not dribbled on
 		if b.position.z < KickSystem.GOAL_LINE_Z - 1.9:
 			b.position.z = KickSystem.GOAL_LINE_Z - 1.9
 			b.velocity.z = 0.0
@@ -143,6 +145,26 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if not CloseControl.enabled:
 				player.dribble.end_close_control(player.body.clock)
 			action_hud.announce("Close control: mocap footwork" if CloseControl.enabled else "Close control off (run-cycle dribble)", true)
+		KEY_F4:
+			if GaspClip.available():
+				GaitClock.gasp = not GaitClock.gasp
+				get_tree().call_group(&"footballers", &"rebuild")
+				player.dribble.retime()
+				action_hud.announce("Run and sprint: GASP mocap" if GaitClock.gasp else "Run and sprint: old UAL clips (fallback)", true)
+			else:
+				action_hud.announce("The GASP run and sprint are not in the project", false)
+		KEY_F5:
+			if DragAction.available():
+				DragAction.enabled = not DragAction.enabled
+				action_hud.announce("Drag-back: sole drag and turn" if DragAction.enabled else "Drag-back off (effort-touch turn)", true)
+			else:
+				action_hud.announce("The drag-back clips are not in the project", false)
+		KEY_F6:
+			if HookAction.hook_available():
+				HookAction.on = not HookAction.on
+				action_hud.announce("Hook turn: brake, inside hook and pivot" if HookAction.on else "Hook turn off (effort-touch turn)", true)
+			else:
+				action_hud.announce("The hook turn clips are not in the project", false)
 		KEY_1:
 			player.skills.target_id = "roulette_right"
 		KEY_2:
