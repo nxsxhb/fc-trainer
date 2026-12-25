@@ -8,6 +8,8 @@ var camera_rig: CameraRig
 var bounds := Rect2(-37.5, -55.5, 75, 59)  # XZ; set by main
 
 var body := PlayerStep.Body.new()
+## Which system drives the player this tick (movement Phase 1).
+var state := PlayerState.new()
 var skills := SkillSystem.new()
 var kicks := KickSystem.new()
 var gait: Locomotion.Gait = Locomotion.Gait.JOG
@@ -62,6 +64,8 @@ func _process(delta: float) -> void:
 			rigged.set_contact(d.next_foot, d.next_eta, _ball.get_global_transform_interpolated().origin,
 				d.touch_serial, d.touch_foot, d.touch_point)
 		rigged.set_close_control(dribble.cc, loco.velocity)
+		rigged.set_action(body.action)
+		rigged.set_drag(dribble.hook if dribble.hook.active else dribble.drag)
 		rigged.update(loco.speed(), delta, gait, body.clock)
 
 
@@ -69,11 +73,15 @@ func simulate(dt: float, ball: TrainingBall) -> void:
 	var pad := PadInput.current
 	body.position = position
 	_ball = ball
+	state.time += dt
 
 	# Right stick: skill moves. A running move drives player and ball itself.
-	skills.update(pad.rs, camera_rig, body, ball.state, tuning, dt)
+	# None starts while a pass or a drag-back is being played.
+	if state.state != PlayerState.State.KICK and not dribble.drag.in_control() and not dribble.hook.in_control():
+		skills.update(pad.rs, camera_rig, body, ball.state, tuning, dt)
 	var move := skills.active  # captured before step_active may finish it
 	if skills.step_active(body, ball.state, tuning, dt):
+		state.enter(PlayerState.State.SKILL)
 		body.clock.advance(loco.speed(), gait == Locomotion.Gait.JOG, dt)
 		dribble.end_close_control(body.clock)
 		dribble.next_foot = -1
@@ -101,8 +109,12 @@ func simulate(dt: float, ball: TrainingBall) -> void:
 	if has_stick or loco.speed() < 0.05:
 		stopping = false
 
-	PlayerStep.tick(body, ball.state, stick_world, gait, stopping, stop_requested, bounds, tuning, dt)
+	# A pass on its way to the ball holds the stick until the contact.
+	var stick := state.stick_for(body, kicks, stick_world)
+	PlayerStep.tick(body, ball.state, stick, gait, stopping, stop_requested, bounds, tuning, dt)
 	kicks.update(body, ball, stick_world, tuning, dt)
+	state.kick(body, ball, kicks, stick_world, tuning, dt)
+	state.settle(body)
 	position = body.position
 	_update_visual()
 	_animate_stride(dt)
@@ -110,6 +122,7 @@ func simulate(dt: float, ball: TrainingBall) -> void:
 
 func place(p: Vector3, facing: Vector3) -> void:
 	body = PlayerStep.Body.new()
+	state = PlayerState.new()
 	skills.cancel()
 	kicks.cancel()
 	body.position = Vector3(p.x, 0, p.z)

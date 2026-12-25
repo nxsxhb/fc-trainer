@@ -13,6 +13,15 @@ extends RefCounted
 ## like FC's assisted passing; otherwise they go into space. Power still decides
 ## pace and distance, so passes can be under- or over-hit.
 ## Pressing before the ball arrives buffers the kick: first-time pass or shot.
+##
+## Movement Phase 1: a ground pass with the ball at the feet is played by the
+## kick action (KickAction, run by PlayerState's KICK state). Once released it
+## waits (awaiting) for the moment the kicking foot reaches the ball, and the
+## state machine calls contact() then. Everything about the ball (direction,
+## pace, error, the teammate) is worked out exactly as before, at that moment.
+## The other kicks, first-time passes, and a ground pass that no foot is coming
+## to (the ball being slowed or trapped: see fallback), keep the fixed wind-up
+## for now.
 
 enum Kind { GROUND, DRIVEN, THROUGH, LOB, SHOT, FINESSE, CHIP, LOW_DRIVEN, LOW_FINESSE }
 
@@ -40,6 +49,8 @@ var charge_name := ""
 var last_kick: Dictionary = {}
 var kick_serial := 0
 var shot_in_flight := false
+## A released ground pass is waiting for the kick action's contact (see above).
+var awaiting := false
 
 var _button: VirtualPad.Btn = VirtualPad.Btn.CROSS
 var _r1 := false
@@ -60,6 +71,31 @@ func _init() -> void:
 func cancel() -> void:
 	charging = false
 	_pending = false
+	awaiting = false
+
+
+## The kick action's contact: the kicking foot is at the ball now.
+func contact(body: PlayerStep.Body, ball: TrainingBall, t: MovementTuning) -> void:
+	awaiting = false
+	_contact(body, ball, t)
+
+
+## The kick action cannot meet the ball (no foot is coming to it, or the ball
+## was lost): the released kick goes back to the wind-up above, as before Phase
+## 1, within what is left of its BUFFER_TIME (none left: it is dropped).
+func fallback() -> void:
+	awaiting = false
+
+
+## Where the released pass will go from `from` (world, flat, unit): to the
+## teammate it picks, else along the aim.
+func pass_dir(from: Vector3) -> Vector3:
+	var mate := _pick_teammate(from, _aim)
+	if mate:
+		var d := _flat(mate.position - from)
+		if d.length_squared() > 0.01:
+			return d.normalized()
+	return _aim
 
 
 func update(body: PlayerStep.Body, ball: TrainingBall, stick_world: Vector3,
@@ -89,7 +125,11 @@ func update(body: PlayerStep.Body, ball: TrainingBall, stick_world: Vector3,
 			_aim = Vector3(dir.x, 0, dir.z).normalized()
 			_windup = SHOT_WINDUP if _is_shot(_kind) else PASS_WINDUP
 			_wait = BUFFER_TIME
+			awaiting = _kind == Kind.GROUND and body.dribble.has_ball() and KickAction.available()
 
+	if awaiting:
+		_wait -= dt
+		return  # the kick action plays it (contact)
 	if _pending:
 		if _windup > 0.0 and PadInput.just_pressed(VirtualPad.Btn.CIRCLE):
 			if _kind == Kind.SHOT:
