@@ -13,12 +13,16 @@ extends Node3D
 ## step. The time scale is then "cycles per second": ground speed / stride, so
 ## the planted foot keeps pace with the ground. When the simulation keeps a gait
 ## clock (the user's player), the cycle is instead seeked to the clock's phase
-## every frame, and the foot that plays the ball reaches onto it (leg IK).
+## every frame, and the foot that plays the ball reaches onto it (leg IK). The
+## jog and sprint are Epic's GASP run and sprint (movement Phase 2, see
+## GaspClip); UAL's own are the fallback (F4).
 ## On top of the clips, a MotionLayer (M3D) adds lean, a leading upper body,
 ## arm balance and planted feet; coming to a stop, the run cycle finishes its
 ## step and settles into idle (see _run_cycle). In close control (slow
 ## dribbling, see CloseControl), a football mocap clip played in place takes
-## over from all of that, its contacts on the dribble's touches.
+## over from all of that, its contacts on the dribble's touches. Over
+## everything, the action layer (ActionLayer) plays a pass from mocap, its
+## contact frame on the moment the simulation plays the ball.
 
 const MODEL := "res://assets/characters/quaternius_base_male/Superhero_Male_FullBody.gltf"
 const LIBRARY := "res://assets/animations/quaternius_ual1/UAL1_Standard.glb"
@@ -30,12 +34,14 @@ const HAIRS := {
 
 ## Moving clips. "speed": where the clip sits in the blend (m/s). Jog and sprint
 ## sit at the game's jog and sprint speeds, so those gaits show the pure clip.
-## "stride": metres travelled per cycle with no foot slip, measured on this
-## character (planted-foot sweep speed x cycle length). Both live in GaitClock,
-## which the simulation shares.
-const WALK := {"clip": "ual/Walk", "speed": GaitClock.WALK_SPEED, "stride": GaitClock.WALK_STRIDE}
-const JOG := {"clip": "ual/Jog_Fwd", "speed": GaitClock.JOG_SPEED, "stride": GaitClock.JOG_STRIDE}
-const SPRINT := {"clip": "ual/Sprint", "speed": GaitClock.SPRINT_SPEED, "stride": GaitClock.SPRINT_STRIDE}
+## Their strides (metres travelled per cycle with no foot slip, measured on this
+## character: planted-foot sweep speed x cycle length) live in GaitClock, which
+## the simulation shares. Jog and sprint play GASP's run and sprint ("gasp",
+## movement Phase 2, see GaspClip) while GaitClock.gasp is on, else UAL's
+## clips, the fallback (F4).
+const WALK := {"clip": "ual/Walk", "speed": GaitClock.WALK_SPEED}
+const JOG := {"clip": "ual/Jog_Fwd", "gasp": "gasp/Run", "speed": GaitClock.JOG_SPEED}
+const SPRINT := {"clip": "ual/Sprint", "gasp": "gasp/Sprint", "speed": GaitClock.SPRINT_SPEED}
 const IDLE_CLIP := "ual/Idle"
 
 ## Dribble contact (M3C): the foot that plays the ball reaches it, toe onto the
@@ -48,6 +54,17 @@ const TOE_TIP := 0.073  ## boot tip, along the toe bone from its joint (m)
 const TOE_DOWN := 0.61  ## heel-to-toe line below level at contact (rad, 35°)
 const BALL_BACK := 0.092  ## the toe tip touches this far behind the ball's centre (m)
 const BALL_BELOW := 0.06  ## and this far below it (m)
+## Up to jog pace the touch is a nudge with the outside of the foot instead: the
+## foot turned in by OUTSIDE_TURN, its toes down by OUTSIDE_DOWN and its sole
+## rolled inward by OUTSIDE_ROLL (rad), so that the outer edge of the boot
+## (OUTSIDE_EDGE m out from the toe tip, OUTSIDE_BACK m back along the foot)
+## meets the ball where the toe tip would. From jog to sprint pace it gives way
+## to the toe poke above.
+const OUTSIDE_TURN := 0.3
+const OUTSIDE_DOWN := 0.79
+const OUTSIDE_ROLL := 0.45
+const OUTSIDE_EDGE := 0.035
+const OUTSIDE_BACK := 0.03
 
 ## Stopping (M3D). Below SETTLE_SPEED (m/s) with the stick released, the run
 ## cycle finishes its step, at least SETTLE_RATE cycles/s, to a phase where the
@@ -179,6 +196,15 @@ var _cc_time: Array[float] = [0.0, 0.0]
 var _cc_rate: Array[float] = [1.0, 1.0]
 var _cc_cut := -1
 static var _cc_lib: AnimationLibrary
+## GASP's run and sprint, made once for this skeleton (see GaspClip).
+static var _gasp_lib: AnimationLibrary
+
+## The action layer (movement Phase 1): football actions over all of the above,
+## and the simulation's action (null or inactive for none); and its drag-back
+## (Stage A1), played on the same layer.
+var _actions := ActionLayer.new()
+var _action: KickAction
+var _drag: DragAction
 
 ## Shared by every Footballer: the body mesh with the kit mask baked in, and its material.
 static var _kit_mesh: ArrayMesh
@@ -192,6 +218,7 @@ static func available() -> bool:
 
 
 func _ready() -> void:
+	add_to_group(&"footballers")  # see rebuild()
 	model = (load(MODEL) as PackedScene).instantiate()
 	model.rotation.y = PI  # the model faces +Z; the game's forward is -Z
 	add_child(model)
@@ -250,9 +277,9 @@ func update(ground_speed: float, dt: float, gait: int = -1, clock: GaitClock = n
 	elif foot_lock:
 		# Real ground speed, not the smoothed one: the blend may lag behind a
 		# hard stop, but the planted foot must still sweep at ground speed.
-		cycle_rate = maxf(ground_speed, WALK.speed * 0.5) / lerpf(a.stride, b.stride, w)
+		cycle_rate = maxf(ground_speed, WALK.speed * 0.5) / GaitClock.stride(pos)
 	else:
-		cycle_rate = lerpf(_native_rate[a.clip], _native_rate[b.clip], w)
+		cycle_rate = lerpf(_native_rate[_key(a)], _native_rate[_key(b)], w)
 
 	tree.set("parameters/loco/blend_position", pos)
 	tree.set("parameters/rate/scale", cycle_rate)
@@ -263,6 +290,7 @@ func update(ground_speed: float, dt: float, gait: int = -1, clock: GaitClock = n
 	weights[_key(a)] += moving * (1.0 - w)
 	weights[_key(b)] += moving * w
 	_play_close_control(dt)
+	_play_action()
 	if _motion:
 		_motion.clear_lean()
 	tree.advance(dt)
@@ -270,7 +298,15 @@ func update(ground_speed: float, dt: float, gait: int = -1, clock: GaitClock = n
 		_motion.pose_body(get_global_transform_interpolated(), skeleton.get_global_transform_interpolated(), dt)
 	_reach_for_ball(dt)
 	if _motion:
-		_motion.pose_feet(skeleton.get_global_transform_interpolated(), _reach, dt)
+		var feet: Array[float] = [_reach[0], _reach[1]]
+		if _acting() > 0.001:
+			feet[_action.foot] = 1.0  # the kicking leg is the action's
+			if _action.full > 0.001:
+				feet[1 - _action.foot] = 1.0  # and standing, the plant foot too
+		if _dragging() > 0.001:
+			feet[0] = 1.0  # both the drag-back's (see ActionLayer.reach_drag)
+			feet[1] = 1.0
+		_motion.pose_feet(skeleton.get_global_transform_interpolated(), feet, dt)
 
 
 ## Where the player is told to go (world, unit length or zero), whether a
@@ -350,6 +386,18 @@ func set_close_control(cc: CloseControl, velocity: Vector3) -> void:
 	_cc_velocity = velocity
 
 
+## The simulation's kick action (see KickAction), if it runs one. Call before
+## update().
+func set_action(action: KickAction) -> void:
+	_action = action
+
+
+## The simulation's drag-back (see DragAction), if it runs one. Call before
+## update().
+func set_drag(drag: DragAction) -> void:
+	_drag = drag
+
+
 ## After a teleport (reset): stand still at once instead of blending down.
 func reset_motion() -> void:
 	anim_speed = 0.0
@@ -364,6 +412,15 @@ func reset_motion() -> void:
 	_phase_lag = 0.0
 	if _motion:
 		_motion.reset()
+
+
+## After GaitClock.gasp changes (F4): the animation tree again, with the other
+## run and sprint. Every Footballer is in the "footballers" group for this.
+func rebuild() -> void:
+	if tree:
+		tree.free()
+	_native_rate.clear()
+	_build_tree()
 
 
 ## Each foot reaches for the ball as its touch comes, then lets go after it.
@@ -383,11 +440,39 @@ func _reach_for_ball(dt: float) -> void:
 				_reach_to[foot] = _ball
 		# Eased: a reach that is called off lets go over a few frames.
 		_reach[foot] = clampf(w, _reach[foot] - dt * 8.0, _reach[foot] + dt * 12.0)
-		var run_w := _reach[foot] * (1.0 - _cc_weight)  # close control has its own contact
+		# Close control and the kick action have their own contact.
+		var run_w := _reach[foot] * (1.0 - _cc_weight) * _free(foot)
 		if run_w > 0.001:
-			_reach_foot(_legs[foot], run_w, _reach_to[foot])
+			_reach_foot(_legs[foot], run_w, _reach_to[foot], foot)
 	if _cc_weight > 0.0:
 		_cc_reach()
+	_actions.reach(skeleton, _legs, _action, _behind())
+	var fwd := -get_global_transform_interpolated().basis.z
+	_actions.reach_drag(skeleton, _legs, _drag, _behind(), _ball, Vector3(fwd.x, 0, fwd.z).normalized())
+
+
+## How much of the kicking leg the action layer has (0..1).
+func _acting() -> float:
+	if _action == null or not _action.active:
+		return 0.0
+	return maxf(_action.full, _action.leg)
+
+
+## How much of the body the drag-back has (0..1).
+func _dragging() -> float:
+	return _drag.full if _drag and _drag.active else 0.0
+
+
+## How much of a foot is left to the dribble's contact: none of the kicking
+## foot while the action plays it, nor of either foot in a drag-back.
+func _free(foot: int) -> float:
+	var w := 1.0 - _acting() if _action and foot == _action.foot else 1.0
+	return w * (1.0 - _dragging())
+
+
+## The simulation is one tick ahead of what is drawn: by this much (s).
+static func _behind() -> float:
+	return (1.0 - Engine.get_physics_interpolation_fraction()) / Engine.physics_ticks_per_second
 
 
 ## Close control's contact: the foot playing the ball keeps the clip's own
@@ -421,7 +506,7 @@ func _cc_reach() -> void:
 	var to_sk := skeleton.get_global_transform_interpolated().affine_inverse()
 	var n := (to_sk.basis * fwd).normalized()
 	for foot in 2:
-		var k := w[foot] * _cc_weight
+		var k := w[foot] * _cc_weight * _free(foot)
 		if k < 0.001:
 			continue
 		var d := Vector3(shift[foot].x, 0.0, shift[foot].z).limit_length(CC_SHIFT)
@@ -460,29 +545,59 @@ func _play_close_control(dt: float) -> void:
 	tree.set("parameters/cc_mix/blend_amount", _cc_weight)
 
 
-## Two-bone leg IK, weight w: the toe tip onto the back of the ball (centre
-## `ball` in world space), foot pitched down at it. The knee bends in the plane
-## the animation gave it; the hips and the other leg are untouched.
-func _reach_foot(ids: Array, w: float, ball: Vector3) -> void:
+## The kick action (see ActionLayer): its clip at the action's time as drawn,
+## body part by body part. Played standing (the whole body), the M3D layer
+## stands down, as for close control. A drag-back plays on the same layer (the
+## two never overlap): the whole body, the M3D layer standing down too.
+func _play_action() -> void:
+	if _drag and _drag.active:
+		_actions.apply_drag(_drag, _behind())
+		if _motion and _drag.full > 0.01:
+			_motion.in_skill = true
+		return
+	_actions.apply(_action, _behind())
+	if _motion and _action and _action.active and _action.full > 0.01:
+		_motion.in_skill = true
+
+
+## Two-bone leg IK, weight w: `foot` (GaitClock.Foot) onto the back of the
+## ball (centre `ball` in world space), pitched down at it: the toe tip, or up
+## to jog pace the outer edge of the boot (see OUTSIDE_TURN). The knee bends in
+## the plane the animation gave it; the hips and the other leg are untouched.
+func _reach_foot(ids: Array, w: float, ball: Vector3, foot: int) -> void:
 	var to_sk := skeleton.get_global_transform_interpolated().affine_inverse()
 	var fwd := -get_global_transform_interpolated().basis.z
 	fwd = Vector3(fwd.x, 0, fwd.z).normalized()
 	var up := (to_sk.basis * Vector3.UP).normalized()
 	var n := (to_sk.basis * fwd).normalized()
-	var tip_goal := to_sk * (ball - fwd * BALL_BACK - Vector3.UP * BALL_BELOW)
+	var goal := to_sk * (ball - fwd * BALL_BACK - Vector3.UP * BALL_BELOW)
+	var right := fwd.cross(Vector3.UP)
+	var inward := (to_sk.basis * (-right if foot == GaitClock.Foot.RIGHT else right)).normalized()
+	var outside := 1.0 - smoothstep(JOG.speed, SPRINT.speed, posture)
 
 	var ankle := skeleton.get_bone_global_pose(ids[2])
 	var tip := skeleton.get_bone_global_pose(ids[3]) * Vector3(0, TOE_TIP, 0)
 
-	# The foot keeps its heading and pitches so heel-to-toe points down at the ball.
+	# The foot keeps its heading (turned in, for the outside of the foot) and
+	# pitches so heel-to-toe points down at the ball.
 	var heel_toe := tip - ankle.origin
 	var level := heel_toe - up * heel_toe.dot(up)
 	if level.length_squared() < 1e-6:
 		level = n
-	var want := (level.normalized() * cos(TOE_DOWN) - up * sin(TOE_DOWN)) * heel_toe.length()
+	level = level.normalized()
+	var across := inward - up * inward.dot(up) - level * inward.dot(level)
+	across = across.normalized() if across.length_squared() > 1e-6 else inward
+	var turn := OUTSIDE_TURN * outside
+	var down := lerpf(TOE_DOWN, OUTSIDE_DOWN, outside)
+	var aim := (level * cos(turn) + across * sin(turn)) * cos(down) - up * sin(down)
+	var q := Quaternion(heel_toe.normalized(), aim)
+	# The sole rolled inward: the top of the foot tilts out, about heel-to-toe.
+	q = Quaternion(aim, OUTSIDE_ROLL * outside * signf(aim.cross(up).dot(-across))) * q
+	# The point that meets the ball, carried with the foot.
+	var contact := tip + (-across * OUTSIDE_EDGE - heel_toe.normalized() * OUTSIDE_BACK) * outside
 	var foot_q := ankle.basis.get_rotation_quaternion()
-	var foot_goal := foot_q.slerp(Quaternion(heel_toe.normalized(), want.normalized()) * foot_q, w)
-	var ankle_goal := ankle.origin.lerp(tip_goal - want, w)
+	var foot_goal := foot_q.slerp(q * foot_q, w)
+	var ankle_goal := ankle.origin.lerp(goal - q * (contact - ankle.origin), w)
 	MotionLayer.solve_leg(skeleton, ids, ankle_goal, foot_goal, n)
 
 
@@ -496,6 +611,10 @@ func _build_tree() -> void:
 	tree.root_node = tree.get_path_to(model)
 	var lib: AnimationLibrary = load(LIBRARY)
 	tree.add_animation_library("ual", lib)
+	if GaitClock.gasp:
+		tree.add_animation_library("gasp", _gasp_library())
+	if _motion:
+		_motion.carriage = 0.0 if GaitClock.gasp else 1.0  # GASP's clips carry themselves
 
 	var bt := AnimationNodeBlendTree.new()
 	var idle := AnimationNodeAnimation.new()
@@ -506,23 +625,23 @@ func _build_tree() -> void:
 	loco.sync = true  # clips with no weight keep running, so they stay in step
 	for c: Dictionary in [WALK, JOG, SPRINT]:
 		var n := AnimationNodeAnimation.new()
-		n.animation = c.clip
+		n.animation = _clip(c)
 		n.use_custom_timeline = true
 		n.timeline_length = 1.0  # one cycle
 		n.stretch_time_scale = true
 		n.loop_mode = Animation.LOOP_LINEAR
 		loco.add_blend_point(n, c.speed, -1, _key(c))
-		_native_rate[c.clip] = 1.0 / lib.get_animation(c.clip.trim_prefix("ual/")).length
+		_native_rate[_key(c)] = 1.0 / tree.get_animation(_clip(c)).length
 	# Driving off (M3D): the jog clip at the cycle's phase, for the upper body only.
 	var drive_clip := AnimationNodeAnimation.new()
-	drive_clip.animation = JOG.clip
+	drive_clip.animation = _clip(JOG)
 	drive_clip.use_custom_timeline = true
 	drive_clip.timeline_length = 1.0
 	drive_clip.stretch_time_scale = true
 	drive_clip.loop_mode = Animation.LOOP_LINEAR
 	var drive := AnimationNodeBlend2.new()
 	drive.filter_enabled = true
-	var jog_anim := lib.get_animation(JOG.clip.trim_prefix("ual/"))
+	var jog_anim := tree.get_animation(_clip(JOG))
 	for t in jog_anim.get_track_count():
 		var path := jog_anim.track_get_path(t)
 		if not String(path).get_slice(":", 1) in LOWER_BODY:
@@ -544,6 +663,7 @@ func _build_tree() -> void:
 	bt.connect_node("mix", 1, "drive")
 	# Close control: its clip in place, on two players so that a cut between its
 	# segments can cross-fade; over the rest of the tree by its weight.
+	var top := &"mix"
 	var cc_lib := _close_control_library()
 	if cc_lib:
 		tree.add_animation_library("cc", cc_lib)
@@ -560,14 +680,27 @@ func _build_tree() -> void:
 		bt.add_node("cc_mix", AnimationNodeBlend2.new())
 		bt.connect_node("cc_mix", 0, "mix")
 		bt.connect_node("cc_mix", 1, "cc_x")
-		bt.connect_node("output", 0, "cc_mix")
+		top = &"cc_mix"
 		_has_cc = true
-	else:
-		bt.connect_node("output", 0, "mix")
+	# The action layer (Phase 1): football actions over everything else.
+	top = _actions.build(tree, bt, top, skeleton)
+	bt.connect_node("output", 0, top)
 	tree.tree_root = bt
 	# Advanced from update(), so the pose always matches this frame's speed.
 	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	tree.active = true
+
+
+## The clip a moving gait plays: GASP's while GaitClock.gasp is on, else UAL's.
+static func _clip(c: Dictionary) -> String:
+	return c.gasp if GaitClock.gasp and c.has("gasp") else c.clip
+
+
+## GASP's run and sprint as one-cycle loops (built once, shared).
+func _gasp_library() -> AnimationLibrary:
+	if _gasp_lib == null:
+		_gasp_lib = GaspClip.library(skeleton)
+	return _gasp_lib
 
 
 ## Close control's clip, played in place (built once, shared); null if the clip

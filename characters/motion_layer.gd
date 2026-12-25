@@ -108,6 +108,9 @@ var in_skill := false
 ## Extra hips lowering (m) the caller asks for, e.g. a crouched controlled
 ## sprint; eased like the rest of the drop.
 var crouch := 0.0
+## How much of the running carriage to add (0..1). GASP's run and sprint
+## (movement Phase 2) are already low and leaning, so they take none.
+var carriage := 1.0
 
 ## Read-outs: lean into the turn (rad, + right), lean forward (rad), hips
 ## lowered (m), upper-body lead (rad, + left), the body's turn behind the run
@@ -246,7 +249,7 @@ func pose_body(body_xf: Transform3D, sk_xf: Transform3D, dt: float) -> void:
 	# body's own turn; leaning forward or back balances speeding up or braking.
 	var lat := -_speed * _vis_turn  # m/s², + = toward the right
 	var fast := smoothstep(JOG_SPEED, SPRINT_SPEED, _speed)
-	var carry_goal := smoothstep(CARRY_FROM, CARRY_FULL, _speed) * lerpf(1.0, CARRY_SPRINT, fast)
+	var carry_goal := smoothstep(CARRY_FROM, CARRY_FULL, _speed) * lerpf(1.0, CARRY_SPRINT, fast) * carriage
 	carry = lerpf(carry, carry_goal, 1.0 - exp(-dt / CARRY_EASE))
 	var roll_goal := MAX_ROLL * tanh(lat / LAT_REF) * lerpf(ROLL_JOG, 1.0, fast)
 	var pitch_goal := (MAX_PITCH_FWD if _accel > 0.0 else MAX_PITCH_BACK) * tanh(_accel / LON_REF)
