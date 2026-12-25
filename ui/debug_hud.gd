@@ -26,18 +26,19 @@ func _process(_delta: float) -> void:
 	var to_ball := ball.state.position - player.position
 	to_ball.y = 0
 	var gait_names := ["Jog", "Controlled sprint", "Sprint"]
-	var mode_names := ["LOOSE", "DRIBBLING", "SETTLED", "STOPPING", "SLOWING"]
+	var mode_names := ["LOOSE", "DRIBBLING", "SETTLED", "STOPPING", "SLOWING", "RECOVERING"]
 	var lines := PackedStringArray([
 		"FPS %d   physics %d Hz" % [Engine.get_frames_per_second(), Engine.physics_ticks_per_second],
 		"Camera: %s   [C] switch" % rig.mode_name(),
 		"",
 		"LS (%.2f, %.2f)   RS (%.2f, %.2f)%s   R1 %s   R2 %s" % [pad.ls.x, pad.ls.y, pad.rs.x, pad.rs.y,
 			" [mouse]" if PadInput.mouse.active else "", _on(pad, VirtualPad.Btn.R1), _on(pad, VirtualPad.Btn.R2)],
-		"Gait: %s%s" % [gait_names[player.gait], "   STOP" if player.stopping else ""],
+		"Gait: %s%s   (%s run cycle)" % [gait_names[player.gait], "   STOP" if player.stopping else "", "GASP" if GaitClock.gasp else "UAL"],
 		"Speed: %.2f m/s" % player.loco.speed(),
 		"",
 		"Ball: %s   dist %.2f m   speed %.2f m/s" % [mode_names[d.mode], to_ball.length(), ball.state.velocity.length()],
 		"Touches: %d   last: %s" % [d.touch_count, d.last_touch],
+		"State: %s%s%s" % [player.state.label(), _action_text(player.body.action), _drag_text(d.drag) + _hook_text(d.hook)],
 		"",
 		"%s move   %s sprint (R2)   %s controlled sprint (R1)" % [
 			PadInput.stick(false), PadInput.btn(VirtualPad.Btn.R2), PadInput.btn(VirtualPad.Btn.R1)],
@@ -55,3 +56,30 @@ func _process(_delta: float) -> void:
 
 func _on(pad: VirtualPad, b: VirtualPad.Btn) -> String:
 	return "on " if pad.is_down(b) else "off"
+
+
+## The kick action, if one is on (movement Phase 1).
+func _action_text(a: KickAction) -> String:
+	if not a.active:
+		return ""
+	var foot := "left" if a.foot == GaitClock.Foot.LEFT else "right"
+	var how := "standing" if a.standing else "in stride"
+	var text := "   side-foot pass, %s foot, %s: %s" % [foot, how, a.phase]
+	if not a.contacted and a.eta < INF:
+		text += ", contact in %.2f s" % maxf(a.eta, 0.0)
+	return text
+
+
+## The drag-back, if one is on (Stage A1).
+func _hook_text(h: HookAction) -> String:
+	if not h.active:
+		return ""
+	var foot := "left" if h.foot == GaitClock.Foot.LEFT else "right"
+	return "   hook turn (%s), %s inside: %s (clip %.2f s)" % ["sprint" if h.sprint else "run", foot, h.phase, h.clip_time]
+
+
+func _drag_text(g: DragAction) -> String:
+	if not g.active:
+		return ""
+	var foot := "left" if g.foot == GaitClock.Foot.LEFT else "right"
+	return "   drag-back, %s sole: %s (clip %.2f s, x%.2f)" % [foot, g.phase, g.clip_time, g.rate]

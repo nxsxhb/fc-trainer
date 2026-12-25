@@ -71,8 +71,7 @@ func step_active(body: PlayerStep.Body, ball: BallPhysics.BallState, t: Movement
 	if active.step(body, ball, t, dt):
 		active = null
 		recognizer.reset()
-		body.dribble.mode = DribbleController.Mode.DRIBBLING
-		body.dribble.touch_timer = 0.0
+		body.dribble.hand_over()  # the release becomes a planned dribble touch
 	return true
 
 

@@ -19,8 +19,9 @@ const TRAVEL_FULL := 0.5
 ## The root path of `src` (a clip retargeted to our skeleton; its hips position
 ## track in units of the skeleton's motion_scale) sampled at HZ from t = 0:
 ## "pos" (PackedVector2Array: x, z on the floor, m) and "yaw" (heading from +Z
-## toward +X, rad, unwrapped).
-static func root_path(src: Animation, motion_scale: float) -> Dictionary:
+## toward +X, rad, unwrapped). With follow_travel off the heading is the
+## hips' own throughout (an action that turns on the spot, see DragClip).
+static func root_path(src: Animation, motion_scale: float, follow_travel := true) -> Dictionary:
 	var pt := _hips_track(src, Animation.TYPE_POSITION_3D)
 	var rt := _hips_track(src, Animation.TYPE_ROTATION_3D)
 	var n := int(src.length * HZ) + 1
@@ -38,7 +39,7 @@ static func root_path(src: Animation, motion_scale: float) -> Dictionary:
 		var a := maxi(k - 1, 0)
 		var b := mini(k + 1, n - 1)
 		var v := (pos[b] - pos[a]) * HZ / float(maxi(b - a, 1))
-		var w := smoothstep(TRAVEL_FROM, TRAVEL_FULL, v.length())
+		var w := smoothstep(TRAVEL_FROM, TRAVEL_FULL, v.length()) if follow_travel else 0.0
 		var y := hips[k] + wrapf(atan2(v.x, v.y) - hips[k], -PI, PI) * w
 		if k > 0:
 			y = yaw[k - 1] + wrapf(y - yaw[k - 1], -PI, PI)
@@ -58,8 +59,9 @@ static func root_at(path: Dictionary, t: float) -> Array:
 
 ## A copy of `src` that plays in place: hips position relative to the root, in
 ## the root's heading; hips rotation turned by the root's heading.
-static func make(src: Animation, motion_scale: float) -> Animation:
-	var path := root_path(src, motion_scale)
+## follow_travel: see root_path.
+static func make(src: Animation, motion_scale: float, follow_travel := true) -> Animation:
+	var path := root_path(src, motion_scale, follow_travel)
 	var a := src.duplicate(true) as Animation
 	var pt := _hips_track(a, Animation.TYPE_POSITION_3D)
 	var rt := _hips_track(a, Animation.TYPE_ROTATION_3D)

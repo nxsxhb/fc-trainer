@@ -30,10 +30,11 @@ extends Resource
 
 @export_group("Dribbling")
 ## Steps from one touch to the next (each touch is made by a foot as it reaches
-## the ball): at jog speed, and at full sprint. More steps = a longer knock that
-## runs further ahead, and a longer wait before the ball can be steered again.
-## Walking pace always touches every step.
-@export var touch_steps_jog := 1
+## the ball): at jog speed, on controlled sprint (R1), and at full sprint (R2).
+## More steps = a longer knock that runs further ahead, and a longer wait before
+## the ball can be steered again. Walking pace always touches every step.
+@export var touch_steps_jog := 3
+@export var touch_steps_controlled_sprint := 2
 @export var touch_steps_sprint := 4
 ## Stick turned this far (deg) from where the last touch sent the ball: an effort
 ## touch, by the next foot to reach the ball.

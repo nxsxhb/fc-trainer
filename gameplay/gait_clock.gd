@@ -20,6 +20,9 @@ const SPRINT_SPEED := 8.2
 const WALK_STRIDE := 1.36
 const JOG_STRIDE := 5.74
 const SPRINT_STRIDE := 6.14
+## The same for GASP's run and sprint (movement Phase 2, see GaspClip).
+const GASP_JOG_STRIDE := 3.308
+const GASP_SPRINT_STRIDE := 3.715
 ## Phase at which each foot meets the ball (left, right): the end of its swing,
 ## just before it lands.
 const CONTACT_PHASE: Array[float] = [0.99, 0.49]
@@ -28,6 +31,14 @@ const CONTACT_PHASE: Array[float] = [0.99, 0.49]
 const CONTACT_WALK := 0.48
 const CONTACT_JOG := 0.68
 const CONTACT_SPRINT := 0.56
+## The same for GASP's run and sprint, whose feet land under the body rather
+## than out in front of it.
+const GASP_CONTACT_JOG := 0.38
+const GASP_CONTACT_SPRINT := 0.40
+## Which run and sprint the rigged character plays: GASP's (true, when they are
+## in the project) or UAL's jog and sprint, the fallback (false). F4 switches.
+## The walk is UAL's either way.
+static var gasp := GaspClip.available()
 ## How far the posture lags behind ground speed (s), as in the animation.
 const SMOOTHING := 0.12
 
@@ -56,10 +67,11 @@ func advance(speed: float, jog: bool, dt: float) -> int:
 	return crossed
 
 
-## Puts the rhythm so `foot` comes through after about `seconds`. Only for setting
-## off from standing, where the run cycle is not on show yet.
-func cue(foot: int, seconds: float) -> void:
-	phase = fposmod(CONTACT_PHASE[foot] - 0.45 * seconds, 1.0)
+## Puts the rhythm so `foot` comes through after about `seconds`, at `rate`
+## cycles per second (by default, setting off from standing). Only where the
+## run cycle is not on show yet.
+func cue(foot: int, seconds: float, rate := 0.45) -> void:
+	phase = fposmod(CONTACT_PHASE[foot] - rate * seconds, 1.0)
 	prev_phase = phase
 
 
@@ -80,10 +92,14 @@ static func cadence(speed: float, p: float) -> float:
 
 
 static func stride(p: float) -> float:
+	if gasp:
+		return _by_posture(p, WALK_STRIDE, GASP_JOG_STRIDE, GASP_SPRINT_STRIDE)
 	return _by_posture(p, WALK_STRIDE, JOG_STRIDE, SPRINT_STRIDE)
 
 
 static func contact_distance(p: float) -> float:
+	if gasp:
+		return _by_posture(p, CONTACT_WALK, GASP_CONTACT_JOG, GASP_CONTACT_SPRINT)
 	return _by_posture(p, CONTACT_WALK, CONTACT_JOG, CONTACT_SPRINT)
 
 
