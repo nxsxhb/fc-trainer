@@ -1,0 +1,13 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/characters/ronaldo_2008/textures/lash_color.png" id="color"]
+
+[resource]
+albedo_texture = ExtResource("color")
+transparency = 2
+alpha_scissor_threshold = 0.3
+alpha_antialiasing_mode = 1
+alpha_antialiasing_edge = 0.3
+cull_mode = 2
+metallic_specular = 0.0
+roughness = 1.0
