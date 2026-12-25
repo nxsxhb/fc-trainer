@@ -1,9 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
-// Surface of a modelled look: cloth, boots and skin (see PlayerLook). The
-// mesh's vertex colour holds how much open sky each point sees when standing
-// (red), so the kit stays dark under the arms and inside the sleeves, and how
-// far a point lies under another layer (green).
+// Hard and glossy parts of a modelled look: boots and eyes (see PlayerLook).
+// Skin, cloth and hair have shaders of their own.
+#include "res://characters/player_layers.gdshaderinc"
 
 uniform sampler2D color_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -30,25 +29,6 @@ vec3 surroundings(vec3 d, float rough) {
 	float lamps = exp(-pow((d.y - 0.55) / width, 2.0)) * 0.05 / width;
 	lamps *= 0.3 + 0.7 * smoothstep(-0.3, 0.6, sin(atan(d.x, d.z) * 4.0));
 	return light + vec3(5.0, 5.1, 5.3) * lamps;
-}
-
-// Keeps the layers in order when limbs swing: the shirt's body is drawn a
-// little behind its real place, so an arm brushing it stays in front, and the
-// shorts under its hem further still. Points move straight away from the
-// viewer, which changes nothing else on screen. Needs a mesh imported without
-// "shadow meshes", as those have no vertex colour.
-const float FULL = 0.08;  // metres at green = 1
-const float ROOM = 0.025;  // the shirt's own share
-const float CLEAR = 0.004;  // everything's step back in the sun's shadow map, against specks
-varying vec3 place;
-
-void vertex() {
-	place = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	bool sun = PROJECTION_MATRIX[3][3] > 0.5;  // drawing the shadow map
-	if (sun || COLOR.g > 0.0) {
-		vec3 back = sun ? vec3(0.0, 0.0, -max(COLOR.g * FULL - ROOM, CLEAR)) : normalize(place) * COLOR.g * FULL;
-		VERTEX = (inverse(MODELVIEW_MATRIX) * vec4(place + back, 1.0)).xyz;
-	}
 }
 
 void fragment() {
